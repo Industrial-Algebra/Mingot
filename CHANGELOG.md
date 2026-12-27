@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed unused, never-reexported `leptos_meta` and `leptos_router` from the
+  library's `[dependencies]` (neither is used anywhere in `src/`; `demo` already
+  declares its own copies). Eliminates dead transitive build weight and future
+  dependabot churn on those two packages. Also un-yanked `pin-project-lite`
+  in `Cargo.lock` (0.2.19).
+
 #### CONTEXT.md decommissioned (docs)
 
 - Deleted `docs/CONTEXT.md` — a pre-memory-era state snapshot that rotted by
