@@ -13,7 +13,7 @@ Most web UI libraries are built for consumer applications where precision stops 
 Built for scientific computing, financial applications, and mathematical software, Mingot provides first-class support for:
 
 - **u64, u128** precision integers
-- **Arbitrary-precision** decimals via [rust_decimal](https://docs.rs/rust_decimal) (128-bit, 28-29 significant digits)
+- **High-precision decimals** via [rust_decimal](https://docs.rs/rust_decimal) (128-bit, 96-bit mantissa, 28–29 significant digits — bounded precision)
 - **High-precision decimals** with configurable decimal places
 - **Zero precision loss** in user input and display
 
@@ -57,13 +57,13 @@ HTML5 `<input type="number">` inherits these limitations, making standard UI lib
 1. **No Compromises on Accuracy**: Every component that handles numeric data supports high-precision mathematics
 2. **Type Safety**: Rust's type system prevents precision loss at compile time
 3. **Validation at Input**: Real-time validation ensures invalid values never enter your system
-4. **Arbitrary Precision**: Optional rust_decimal integration for 128-bit decimal arithmetic
+4. **Bounded High Precision**: Optional rust_decimal integration for 28–29 significant-digit decimal arithmetic
 
 ## Features
 
 ### Ultra-Precision Components
 
-- **NumberInput**: u64, u128, i64, i128, arbitrary-precision number input
+- **NumberInput**: u64, u128, i64, i128, and high-precision decimal input (28–29 significant digits with rust_decimal)
 - **More precision components coming**: DateInput with nanosecond precision, financial calculators, scientific notation support
 
 ### Standard UI Components
@@ -87,15 +87,18 @@ Mingot also provides all the components you need for building complete applicati
 
 ## Installation
 
-Add Mingot to your `Cargo.toml`:
+Add Mingot to your `Cargo.toml` (requires Leptos 0.8; note that controlled value props take `ReadSignal`, see [Echo-Back Component API](#echo-back-component-api)):
 
 ```toml
 [dependencies]
-mingot = "0.6.1"
+mingot = "0.8"
 leptos = "0.8"
 
-# Optional: Enable arbitrary-precision support with rust_decimal
-mingot = { version = "0.6.1", features = ["high-precision"] }
+# Optional: high-precision rust_decimal support (28–29 significant digits)
+mingot = { version = "0.8", features = ["high-precision"] }
+
+# Optional: precision node-graph editor + pure-Rust execution engine
+mingot = { version = "0.8", features = ["node-graph"] }
 ```
 
 ## Quick Start
@@ -277,22 +280,94 @@ pub enum ParseError {
 
 For complete documentation of all standard components (Button, Input, Select, etc.), see the [full component documentation](COMPONENTS.md).
 
+## Echo-Back Component API
+
+Since v0.8.0, Mingot components follow one state-ownership rule:
+**read-signals in, intent-callbacks out**. The parent owns state; the component
+never writes a parent's signal. Controlled value props accept `Option<ReadSignal<T>>`
+and pair with an intent callback (`on_change`, `on_close`, etc.). Omitting the
+prop makes the component uncontrolled (its own internal signal).
+
+```rust
+use leptos::prelude::*;
+use mingot::{Switch, Textarea};
+
+let (checked, set_checked) = signal(false);
+let (text, set_text) = signal(String::new());
+
+view! {
+    // Optional<ReadSignal<T>> props take the bare ReadSignal — do NOT pass Some(..).
+    <Switch
+        checked=checked
+        on_change=Callback::new(move |v: bool| set_checked.set(v))
+    />
+    // WriteSignal does not implement Fn: close over `set` inside the closure.
+    <Textarea
+        value=text
+        on_change=Callback::new(move |v: String| set_text.set(v))
+    />
+}
+```
+
+## Precision Node Graphs (v0.8.0)
+
+Enable with `features = ["node-graph"]`. Mingot ships a precision-aware
+node-graph editor (`NodeCanvas`, `Node`, `NodePort`, `NodeConnection`) and a
+**pure-Rust execution kernel** (`src/node_graph/{value,exec}.rs` and `nodes/`
+contain zero Leptos/wasm-bindgen dependencies — usable headlessly, e.g. on a server).
+
+Three layered laws:
+
+1. **Pure kernel / thin shell** — `NodeGraph` and `Engine` are plain Rust, JSON-serializable, and engine runs return a serializable-friendly `ExecutionReport`.
+2. **Precision lattice** — typed ports (`Integer(IntKind)`, `Decimal(u32)`, `Arbitrary`, `Text`, `Bool`) classify connections as `ConnectionVerdict::{Ok, Lossy, Incompatible}` when *drawing*.
+3. **Refuse-to-fire numerics** — *executing* a `Lossy` or `Incompatible` edge is a structured `ExecError::RefusedLossyEdge` / `PortTypeMismatch` refusal in the report, **never a silent narrowing**. Explicit conversion nodes (`RescaleDecimal`, `IntegerCast`, `IntToDecimal`, `DecimalToInt`) are the only sanctioned precision change. Arithmetic checks overflow (`IntegerOverflow`, `DecimalOverflow`); duplicate producers are rejected at `Engine::build` and reported by `validate()`.
+
+Built-in nodes: `Constant`, `AddDecimal`/`SubDecimal` (exact decimal scale math), `MulDecimal`/`DivDecimal` (28-digit quotient), checked integer `Add/Sub/Mul/Div/ModInteger`, and the four conversion nodes. Custom domain values travel via `Value::Custom(CustomValueBox)` and custom operations implement `NodeOp` (see `src/node_graph/exec.rs`).
+
+```rust
+use std::collections::BTreeMap;
+use rust_decimal::Decimal;
+use mingot::node_graph::{
+    AddDecimal, Constant, Connection, Engine, NodeGraph, NodeId, NodeOp, NodeOutcome, Value,
+};
+
+let c0 = Constant::new(Value::Decimal(Decimal::new(15, 1))).unwrap(); // 1.5
+let c1 = Constant::new(Value::Decimal(Decimal::new(25, 1))).unwrap(); // 2.5
+let add = AddDecimal::new(1, 1);
+
+let mut graph = NodeGraph::new();
+graph.add_node(NodeId(0), c0.definition().clone());
+graph.add_node(NodeId(1), c1.definition().clone());
+graph.add_node(NodeId(2), add.definition().clone());
+graph.connect(Connection::new(NodeId(0), 0, NodeId(2), 0));
+graph.connect(Connection::new(NodeId(1), 0, NodeId(2), 1));
+
+let mut ops: BTreeMap<NodeId, Box<dyn NodeOp>> = BTreeMap::new();
+ops.insert(NodeId(0), Box::new(c0));
+ops.insert(NodeId(1), Box::new(c1));
+ops.insert(NodeId(2), Box::new(add));
+
+let report = Engine::build(graph, ops).unwrap().execute();
+assert!(report.is_success());
+assert_eq!(report.outcomes[&NodeId(2)], NodeOutcome::Executed);
+// Value at (NodeId(2), 0) is Decimal(4.0); export graph JSON with
+// mingot::node_graph::{to_json, from_json}.
+```
+
 ## Theming
 
 Mingot includes a comprehensive theming system:
 
 ```rust
-use mingot::{MingotProvider, Theme, ColorSchemeMode};
+use mingot::{MingotProvider, ThemeBuilder, ColorSchemeMode};
 
-let custom_theme = Theme {
-    color_scheme: ColorSchemeMode::Dark,
-    primary_color: "blue",
-    // ... customize colors, spacing, typography, etc.
-    ..Default::default()
-};
+let custom_theme = ThemeBuilder::new()
+    .color_scheme(ColorSchemeMode::Dark)
+    .primary_color("blue")
+    .build();
 
 view! {
-    <MingotProvider theme=Some(custom_theme)>
+    <MingotProvider theme=custom_theme>
         // Your app
     </MingotProvider>
 }
@@ -308,9 +383,9 @@ Mingot's development is organized around enhancing precision capabilities while 
 - ParseError type system
 - Comprehensive test coverage
 
-### Phase 2: Arbitrary Precision ✅
+### Phase 2: High-Precision Decimals ✅ (named "Arbitrary Precision" historically)
 - Optional `rust_decimal` dependency via feature flag
-- `NumberInputPrecision::Arbitrary` mode (128-bit, 28-29 significant digits)
+- `NumberInputPrecision::Arbitrary` mode (bounded: 28–29 significant digits)
 - Zero-cost abstraction when feature disabled
 
 ### Phase 3: Demo Site & Display Features ✅
@@ -320,7 +395,7 @@ Mingot's development is organized around enhancing precision capabilities while 
 - Precision indicators and overflow warnings
 - Gap analysis components (Slider, RangeSlider, SegmentedControl, FileInput, PinInput, Pagination)
 
-### Phase 4: Scientific Input Components ✅ (Current - v0.6.0)
+### Phase 4: Scientific Input Components ✅ (v0.6.0)
 - **AngleInput**: Degrees, radians, gradians with visual preview
 - **FractionInput**: Numerator/denominator with auto-simplification
 - **UnitInput**: Physical units with conversion (length, mass, time, temperature, data)
@@ -329,13 +404,22 @@ Mingot's development is organized around enhancing precision capabilities while 
 - NumberInput increment controls with modifier keys (Shift=10x, Ctrl=100x)
 - Enhanced paste handling and undo/redo support
 
-### Phase 5: Mathematical Expression & Data Entry
+### Phase 5: Mathematical Expression & Data Entry ✅ (v0.6.1)
 - EquationEditor with LaTeX/MathML output
 - MatrixInput, VectorInput, TensorInput
 - Parameter manipulation (Mathematica-style)
 
-### Phase 6+: Visualization, Node Graphs, Themes, VFX
-See [ROADMAP.md](ROADMAP.md) for detailed feature specifications.
+### Phase 6: Theme System & Custom Themes ✅ (v0.7.0)
+- CSS custom properties (`--mingot-*`), `ThemeBuilder`, five presets
+- WCAG 2.1 AA contrast validation; optional JSON token import/export (`theme-tokens`)
+
+### Phase 7: Precision Node-Based Network UI ✅ (v0.8.0)
+- **7A**: headless precision-graph model, cycle detection, precision-flow verdicts, versioned serde JSON
+- **7B**: interactive `NodeCanvas` editor with pan/zoom, drag-to-connect, keyboard accessibility
+- **7C**: pure-Rust execution engine (`Engine`, `NodeOp`), exact decimal arithmetic, conversion nodes, built-in arithmetic
+
+### Phases 8–9 (Future): VFX Extension, Visualization & Analysis
+See [ROADMAP.md](ROADMAP.md) for detailed feature specifications and 1.0.0 criteria.
 
 ## Architecture
 
