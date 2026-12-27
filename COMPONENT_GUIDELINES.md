@@ -3,11 +3,81 @@
 This document captures key considerations and patterns for developing components in the Mingot library, informed by real-world integration testing and iterative development.
 
 ## Table of Contents
+- [Echo-Back Convention (State Ownership)](#echo-back-convention-state-ownership)
 - [Callback Props Pattern](#callback-props-pattern)
 - [HTML5 Attribute Support](#html5-attribute-support)
 - [Component API Design](#component-api-design)
 - [Testing Strategy](#testing-strategy)
 - [Common Pitfalls](#common-pitfalls)
+
+## Echo-Back Convention (State Ownership)
+
+**Law (since v0.8.0):** read-signals in, intent-callbacks out. The parent owns
+state. A component never receives a `RwSignal<T>` as a value prop and never
+writes a parent's signal.
+
+### Controlled vs. Uncontrolled Props
+
+```rust
+#[prop(optional)] value: Option<ReadSignal<String>>,   // bare T at call site (NOT Some(..))
+#[prop(optional)] on_change: Option<Callback<String>>, // intent out
+```
+
+- **Controlled**: caller passes `value=my_read_signal` plus `on_change=Callback::new(move |v: String| set_value.set(v))`.
+  (`WriteSignal` does not implement `Fn` — always wrap it in a closure.)
+- **Uncontrolled**: caller omits `value`; the component uses its own default-seeded
+  internal signal.
+
+### Implementation Pattern: `echo_signal`
+
+Use the shared helper `crate::utils::echo_signal(external, default)` (in
+`src/utils/echo_back.rs`) to seed and sync an internal echo signal:
+
+```rust
+let value = echo_signal(value, String::new()); // RwSignal<String> — internal only
+
+let handle_input = move |ev: ev::Event| {
+    let next = event_target_value(&ev);
+    value.set(next.clone());            // write INTERNAL state only
+    if let Some(cb) = on_change {       // report intent out
+        cb.run(next);
+    }
+};
+```
+
+`echo_signal` keeps external → internal changes flowing via a guarded effect
+(skips writes when values are equal). Therefore:
+
+- Do **not** write the external `ReadSignal` (impossible) or re-emit `on_change`
+  from an effect that merely mirrors external updates (that would create a
+  parent→child→parent echo loop). If you must react to internal changes, guard
+  against values that already match the external signal and skip the first run.
+- For parent–child groups (`Tabs`, `Popover`, `RadioGroup`), `provide_context`
+  the **internal** signal, and pass any group callback via a context wrapper
+  read with `use_context` **at component setup** (not inside an event closure,
+  which has no reactive owner), cloned into the handler.
+- Close-only dismissible surfaces (`Banner`) keep `on_close: Callback<()>`.
+- Component-internal UI state (`focused_cell`, `slice_indices`, menu `opened`)
+  remains `RwSignal` — that is local state, not a prop boundary.
+
+### Migration from pre-0.8 `RwSignal` props
+
+```rust
+// Before (pre-0.8): two-way binding
+let checked = RwSignal::new(false);
+view! { <Switch checked=checked /> }
+
+// After (0.8+): read-signal in, callback out
+let (checked, set_checked) = signal(false);
+view! {
+    <Switch
+        checked=checked
+        on_change=Callback::new(move |v: bool| set_checked.set(v))
+    />
+}
+// Or, if the parent owns an RwSignal it wants to share as read-only:
+// <Switch checked=checked.read_only() on_change=Callback::new(move |v: bool| checked.set(v)) />
+```
 
 ## Callback Props Pattern
 
@@ -158,9 +228,11 @@ Missing HTML5 attributes can cause silent failures in production:
    #[prop(optional, into)] disabled: Signal<bool>,
    ```
 
-2. **Use `RwSignal<T>` for two-way binding**:
+2. **Value props: `Option<ReadSignal<T>>` + intent callback (echo-back law)** —
+   never `RwSignal<T>` (see [Echo-Back Convention](#echo-back-convention-state-ownership)):
    ```rust
-   #[prop(optional)] value: Option<RwSignal<String>>,
+   #[prop(optional)] value: Option<ReadSignal<String>>,
+   #[prop(optional)] on_change: Option<Callback<String>>,
    ```
 
 3. **Use `#[prop(optional, into)]` for string-like props**:

@@ -5,7 +5,40 @@ All notable changes to Mingot will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - Unreleased
+
+### Added
+
+- **Serde round-trip property tests** (`tests/serde_roundtrip_props.rs`,
+  256 cases per property): randomized `NodeGraph` JSON round-trips preserve
+  node ids, definitions, and connection sets with byte-identical
+  re-serialization; schema-version validation rejects wrong/missing versions;
+  `DesignTokens` JSON round-trips preserve tokens and full `Theme`
+  reconstruction. Enforced in CI via `cargo test --all-features`
+  (`proptest = "1"` dev-dependency).
+
+### Documentation
+
+- **0.8.0 documentation pass**:
+  - `README.md`: added Precision Node Graphs section (7A/7B/7C, pure kernel,
+    precision lattice, refuse-to-fire numerics, runnable-style example),
+    Echo-Back Component API section with code example, `node-graph` feature
+    in Installation, updated version pins to `0.8`, Phase 1–7 roadmap summary,
+    and fixed the stale `Theme { .. }` snippet (now `ThemeBuilder`).
+  - `src/lib.rs`: crate docs now list the `node-graph` feature, document the
+    echo-back convention and refuse-to-fire node-graph numerics, and include
+    compiling doctests for both (no longer `rust,ignore` for these). Bounded-
+    precision wording aligned (28–29 significant digits, 96-bit mantissa).
+  - `COMPONENT_GUIDELINES.md`: added the Echo-Back Convention section and
+    replaced the old `RwSignal` two-way-binding recommendation with the
+    `ReadSignal` + `on_change` + `echo_signal` pattern (bare-`ReadSignal` and
+    closure-`Callback` rules, loop-guard and context rules, migration example).
+  - `ROADMAP.md`: Phase 7 (7A–7C) marked complete; verified precision-quality
+    checkboxes ticked; serde property-test gate ticked; `≥90%` native coverage
+    gate left open with measured `cargo-tarpaulin` baselines recorded.
+  - `Cargo.toml` `description` (crates.io summary): bounded-precision wording
+    ("28-29 digit decimals, and refuse-to-fire numerics") replacing "arbitrary-
+    precision decimals".
 
 ### Removed
 
