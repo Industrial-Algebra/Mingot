@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 //! ComplexNumberInput component for entering and manipulating complex numbers.
 //!
 //! This component provides a specialized input for complex numbers with support

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 use leptos::prelude::*;
 use leptos_router::hooks::{use_location, use_navigate};
 
@@ -30,6 +32,14 @@ pub fn get_navigation() -> Vec<NavSection> {
                     badge: None,
                 },
             ],
+        },
+        NavSection {
+            title: "Node Graph",
+            items: vec![NavItem {
+                label: "Editor",
+                href: "/node-graph",
+                badge: Some("New"),
+            }],
         },
         NavSection {
             title: "Theming",

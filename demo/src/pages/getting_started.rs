@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 use leptos::prelude::*;
 
 use crate::components::CodeBlock;

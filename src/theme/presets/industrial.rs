@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 use crate::theme::Theme;
 use crate::theme::{Spacing, ThemeBuilder};
 use std::borrow::Cow;

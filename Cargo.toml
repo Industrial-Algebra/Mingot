@@ -4,11 +4,11 @@ resolver = "2"
 
 [package]
 name = "mingot"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 authors = ["Industrial Algebra <noreply@industrial-algebra.org>"]
-description = "Leptos UI library for applications demanding mathematical precision - u64+ integers, arbitrary-precision decimals, zero precision loss"
-license = "MIT OR Apache-2.0"
+description = "Leptos UI library for applications demanding mathematical precision - 128-bit integers, 28-29 digit decimals, and refuse-to-fire numerics"
+license = "Apache-2.0"
 repository = "https://github.com/Industrial-Algebra/Mingot"
 keywords = ["leptos", "ui", "precision", "mathematics", "decimal"]
 categories = ["gui", "web-programming", "science", "mathematics"]
@@ -17,14 +17,16 @@ categories = ["gui", "web-programming", "science", "mathematics"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-leptos = { version = "0.8.12", features = ["csr"] }
-leptos_meta = "0.8.5"
-leptos_router = "0.8.12"
-web-sys = { version = "0.3", features = ["HtmlElement", "HtmlInputElement", "Window", "Document", "CssStyleDeclaration", "DomRect", "Element", "Event", "EventTarget", "File", "FileList", "DataTransfer", "ClipboardEvent", "Clipboard", "Navigator", "MediaQueryList"] }
+leptos = { version = "0.8.17", features = ["csr"] }
+web-sys = { version = "0.3", features = ["HtmlElement", "HtmlInputElement", "Window", "Document", "CssStyleDeclaration", "DomRect", "Element", "Event", "EventTarget", "File", "FileList", "DataTransfer", "ClipboardEvent", "Clipboard", "Navigator", "MediaQueryList", "SvgElement", "SvgsvgElement"] }
 wasm-bindgen = "0.2"
+js-sys = "0.3"
+
+# Error derive macros for core error types
+thiserror = "2"
 
 # Optional: High-precision decimal arithmetic
-rust_decimal = { version = "1.40", optional = true, default-features = false }
+rust_decimal = { version = "1.42", optional = true, default-features = false }
 
 # Optional: Design tokens export/import
 serde = { version = "1", optional = true, features = ["derive"] }
@@ -33,6 +35,14 @@ serde_json = { version = "1", optional = true }
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
 serde_json = "1"
+# Property tests for serde round-trip quality gate.
+proptest = "1"
+# Native effect tests (echo-back harness) need a global executor; version
+# feature-unified with reactive_graph's any_spawner 0.3.
+any_spawner = "0.3"
+# Feature-unified with the leptos stack for the browser test harness:
+# synthetic pointer events need the MouseEvent init dict.
+web-sys = { version = "0.3", features = ["MouseEventInit"] }
 
 [features]
 default = ["csr"]
@@ -41,6 +51,7 @@ ssr = ["leptos/ssr"]
 hydrate = ["leptos/hydrate"]
 high-precision = ["rust_decimal"]
 theme-tokens = ["serde", "serde_json"]
+node-graph = ["serde", "serde_json", "rust_decimal"]
 
 [profile.wasm-release]
 inherits = "release"

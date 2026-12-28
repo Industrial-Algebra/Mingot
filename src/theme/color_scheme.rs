@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum ColorSchemeMode {
     #[default]

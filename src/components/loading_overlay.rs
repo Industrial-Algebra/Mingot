@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 use crate::components::loader::{Loader, LoaderSize, LoaderVariant};
 use crate::theme::use_theme;
 use crate::utils::StyleBuilder;

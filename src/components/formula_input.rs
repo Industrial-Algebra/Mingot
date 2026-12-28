@@ -1,9 +1,12 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 //! Formula input component for mathematical expression entry.
 //!
 //! Provides a text input that parses and validates mathematical expressions,
 //! supports variables, and recognizes common functions.
 
 use crate::theme::use_theme;
+use crate::utils::echo_signal;
 use crate::utils::StyleBuilder;
 use leptos::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -232,7 +235,7 @@ impl Expression {
     }
 
     /// Evaluate the expression with given variable values
-    pub fn evaluate(&self, variables: &HashMap<String, f64>) -> Result<f64, String> {
+    pub fn evaluate(&self, variables: &HashMap<String, f64>) -> Result<f64, FormulaParseError> {
         match self {
             Expression::Number(n) => Ok(*n),
             Expression::Variable(name) => {
@@ -244,7 +247,7 @@ impl Expression {
                     _ => variables
                         .get(name)
                         .copied()
-                        .ok_or_else(|| format!("Undefined variable: {}", name)),
+                        .ok_or_else(|| FormulaParseError::UndefinedVariable(name.clone())),
                 }
             }
             Expression::BinaryOp { op, left, right } => {
@@ -257,7 +260,7 @@ impl Expression {
                     '/' => l / r,
                     '^' => l.powf(r),
                     '%' => l % r,
-                    _ => return Err(format!("Unknown operator: {}", op)),
+                    _ => return Err(FormulaParseError::UnknownOperator(op.to_string())),
                 })
             }
             Expression::UnaryOp { op, operand } => {
@@ -265,15 +268,14 @@ impl Expression {
                 Ok(match op {
                     '-' => -val,
                     '+' => val,
-                    _ => return Err(format!("Unknown unary operator: {}", op)),
+                    _ => return Err(FormulaParseError::UnknownUnaryOperator(op.to_string())),
                 })
             }
             Expression::FunctionCall { function, args } => {
                 if args.len() != 1 {
-                    return Err(format!(
-                        "Function {} expects 1 argument, got {}",
-                        function.name(),
-                        args.len()
+                    return Err(FormulaParseError::FunctionArity(
+                        function.name().to_string(),
+                        args.len(),
                     ));
                 }
                 let arg = args[0].evaluate(variables)?;
@@ -309,31 +311,32 @@ impl std::fmt::Display for Expression {
 }
 
 /// Parse error types
-#[derive(Clone, Debug, PartialEq)]
+#[derive(thiserror::Error, Clone, Debug, PartialEq)]
 pub enum FormulaParseError {
+    #[error("Unexpected character: '{0}'")]
     UnexpectedCharacter(char),
+    #[error("Unexpected token: {0}")]
     UnexpectedToken(String),
+    #[error("Unmatched parenthesis")]
     UnmatchedParenthesis,
+    #[error("Empty expression")]
     EmptyExpression,
+    #[error("Invalid number: {0}")]
     InvalidNumber(String),
+    #[error("Unknown function: {0}")]
     UnknownFunction(String),
+    #[error("Missing operand")]
     MissingOperand,
+    #[error("Trailing input: {0}")]
     TrailingInput(String),
-}
-
-impl std::fmt::Display for FormulaParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::UnexpectedCharacter(c) => write!(f, "Unexpected character: '{}'", c),
-            Self::UnexpectedToken(t) => write!(f, "Unexpected token: {}", t),
-            Self::UnmatchedParenthesis => write!(f, "Unmatched parenthesis"),
-            Self::EmptyExpression => write!(f, "Empty expression"),
-            Self::InvalidNumber(s) => write!(f, "Invalid number: {}", s),
-            Self::UnknownFunction(s) => write!(f, "Unknown function: {}", s),
-            Self::MissingOperand => write!(f, "Missing operand"),
-            Self::TrailingInput(s) => write!(f, "Trailing input: {}", s),
-        }
-    }
+    #[error("Unknown operator: {0}")]
+    UnknownOperator(String),
+    #[error("Unknown unary operator: {0}")]
+    UnknownUnaryOperator(String),
+    #[error("Function {0} expects 1 argument, got {1}")]
+    FunctionArity(String, usize),
+    #[error("Undefined variable: {0}")]
+    UndefinedVariable(String),
 }
 
 /// Tokenizer for mathematical expressions
@@ -592,9 +595,9 @@ pub struct FormulaResult {
 /// Formula input component
 #[component]
 pub fn FormulaInput(
-    /// Current formula value
+    /// External controlled value (read-only); echo-back convention — see docs/plans/2026-10-09-echo-back.md.
     #[prop(optional, into)]
-    value: Option<RwSignal<String>>,
+    value: Option<ReadSignal<String>>,
 
     /// Callback when formula changes
     #[prop(optional, into)]
@@ -639,7 +642,7 @@ pub fn FormulaInput(
     let theme = use_theme();
 
     // Internal state
-    let internal_value = value.unwrap_or_else(|| RwSignal::new(String::new()));
+    let internal_value = echo_signal(value, String::new());
     let parse_result: RwSignal<Option<FormulaResult>> = RwSignal::new(None);
 
     // Parse on input change
@@ -979,6 +982,24 @@ mod tests {
     fn test_parse_nested_parens() {
         let expr = parse_expression("((1 + 2) * 3)").unwrap();
         assert!(matches!(expr, Expression::BinaryOp { op: '*', .. }));
+    }
+
+    #[test]
+    fn test_evaluate_errors_are_structured() {
+        use super::Expression;
+        // Evaluate-side variants are reachable only through the AST, so
+        // construct them by hand and pin the variant shapes.
+        let undefined = Expression::Variable("x".to_string());
+        assert!(matches!(
+            undefined.evaluate(&HashMap::new()),
+            Err(FormulaParseError::UndefinedVariable(v)) if v == "x"
+        ));
+        let sum = Expression::BinaryOp {
+            op: '+',
+            left: Box::new(Expression::Number(1.0)),
+            right: Box::new(Expression::Number(2.0)),
+        };
+        assert_eq!(sum.evaluate(&HashMap::new()), Ok(3.0));
     }
 
     #[test]

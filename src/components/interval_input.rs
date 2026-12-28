@@ -1,9 +1,12 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 //! Interval input component for mathematical interval notation.
 //!
 //! Supports open/closed/half-open intervals with proper mathematical notation.
 
 use crate::components::input::{InputSize, InputVariant};
 use crate::theme::use_theme;
+use crate::utils::echo_signal;
 use crate::utils::StyleBuilder;
 use leptos::prelude::*;
 
@@ -235,7 +238,18 @@ fn format_number(value: f64) -> String {
 }
 
 /// Parse an interval from string notation
-pub fn parse_interval(input: &str) -> Result<Interval, String> {
+/// Errors parsing an interval literal (see [`parse_interval`]).
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum IntervalError {
+    #[error("Expected format: [min, max]")]
+    BracketMismatch,
+    #[error("Invalid interval format. Use [a, b], (a, b), [a, b), or (a, b]")]
+    InvalidFormat,
+    #[error("Invalid number: {0}")]
+    InvalidBound(std::borrow::Cow<'static, str>),
+}
+
+pub fn parse_interval(input: &str) -> Result<Interval, IntervalError> {
     let trimmed = input.trim();
 
     // Try to parse mathematical notation: [a, b], (a, b), [a, b), (a, b]
@@ -257,7 +271,7 @@ pub fn parse_interval(input: &str) -> Result<Interval, String> {
         let parts: Vec<&str> = inner.split(',').collect();
 
         if parts.len() != 2 {
-            return Err("Expected format: [min, max]".to_string());
+            return Err(IntervalError::BracketMismatch);
         }
 
         let min_str = parts[0].trim();
@@ -269,11 +283,11 @@ pub fn parse_interval(input: &str) -> Result<Interval, String> {
         return Ok(Interval::new(min, max, bounds));
     }
 
-    Err("Invalid interval format. Use [a, b], (a, b), [a, b), or (a, b]".to_string())
+    Err(IntervalError::InvalidFormat)
 }
 
 /// Parse a single bound value
-fn parse_bound(s: &str) -> Result<Option<f64>, String> {
+fn parse_bound(s: &str) -> Result<Option<f64>, IntervalError> {
     let trimmed = s.trim().to_lowercase();
 
     if trimmed == "-∞"
@@ -298,7 +312,7 @@ fn parse_bound(s: &str) -> Result<Option<f64>, String> {
     trimmed
         .parse::<f64>()
         .map(Some)
-        .map_err(|_| format!("Invalid number: {}", s))
+        .map_err(|_| IntervalError::InvalidBound(s.to_string().into()))
 }
 
 /// Display format for intervals
@@ -315,8 +329,9 @@ pub enum IntervalFormat {
 #[component]
 pub fn IntervalInput(
     /// Current interval value
+    /// External controlled value (read-only); echo-back convention.
     #[prop(optional, into)]
-    value: Option<RwSignal<Interval>>,
+    value: Option<ReadSignal<Interval>>,
 
     /// Callback when interval changes
     #[prop(optional, into)]
@@ -365,8 +380,7 @@ pub fn IntervalInput(
     let theme = use_theme();
 
     // Internal state
-    let internal_value =
-        value.unwrap_or_else(|| RwSignal::new(Interval::new(Some(0.0), Some(1.0), bounds)));
+    let internal_value = echo_signal(value, Interval::new(Some(0.0), Some(1.0), bounds));
     let min_input = RwSignal::new(
         internal_value
             .get_untracked()
@@ -751,6 +765,26 @@ mod tests {
     fn test_interval_to_set_notation() {
         let closed = Interval::closed(0.0, 10.0);
         assert_eq!(closed.to_set_notation(), "{x | 0 ≤ x ≤ 10}");
+    }
+
+    #[test]
+    fn parse_interval_errors_are_structured() {
+        assert!(matches!(
+            parse_interval("[1, 2, 3]"),
+            Err(IntervalError::BracketMismatch)
+        ));
+        assert!(matches!(
+            parse_interval("[0, 10"),
+            Err(IntervalError::InvalidFormat)
+        ));
+        assert!(matches!(
+            parse_interval("nonsense"),
+            Err(IntervalError::InvalidFormat)
+        ));
+        assert!(matches!(
+            parse_interval("[abc, 10]"),
+            Err(IntervalError::InvalidBound(_))
+        ));
     }
 
     #[test]

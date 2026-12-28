@@ -1,9 +1,12 @@
+// Copyright (C) 2026 Industrial Algebra
+// SPDX-License-Identifier: Apache-2.0
 //! EquationEditor component for WYSIWYG mathematical expression editing.
 //!
 //! A structured math editor designed for geometric algebra expressions,
 //! with support for Amari library operations.
 
 use crate::theme::use_theme;
+use crate::utils::echo_signal;
 use crate::utils::StyleBuilder;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -202,22 +205,28 @@ impl GradeProjection {
         Self { grade }
     }
 
-    /// Get the subscript notation (⟨M⟩ₖ)
+    /// Get the subscript notation (⟨M⟩ₖ) — the generic multivector
+    /// operand `M` stands in on palette/insert surfaces; the full
+    /// renderers substitute the actual operand.
     pub fn symbol(&self) -> String {
-        let subscript = match self.grade {
-            0 => "₀",
-            1 => "₁",
-            2 => "₂",
-            3 => "₃",
-            4 => "₄",
-            5 => "₅",
-            6 => "₆",
-            7 => "₇",
-            8 => "₈",
-            9 => "₉",
-            _ => "ₙ",
-        };
-        format!("⟨⟩{}", subscript)
+        format!("⟨M⟩{}", grade_subscript(self.grade))
+    }
+}
+
+/// Subscript digit(s) for a grade (Hestenes uses ⟨M⟩ₙ generically).
+fn grade_subscript(grade: u8) -> &'static str {
+    match grade {
+        0 => "₀",
+        1 => "₁",
+        2 => "₂",
+        3 => "₃",
+        4 => "₄",
+        5 => "₅",
+        6 => "₆",
+        7 => "₇",
+        8 => "₈",
+        9 => "₉",
+        _ => "ₙ",
     }
 }
 
@@ -522,20 +531,7 @@ impl EquationNode {
                 }
             },
             Self::GradeProjection { grade, operand } => {
-                let subscript = match grade {
-                    0 => "₀",
-                    1 => "₁",
-                    2 => "₂",
-                    3 => "₃",
-                    4 => "₄",
-                    5 => "₅",
-                    6 => "₆",
-                    7 => "₇",
-                    8 => "₈",
-                    9 => "₉",
-                    _ => "ₙ",
-                };
-                format!("⟨{}⟩{}", operand.to_unicode(), subscript)
+                format!("⟨{}⟩{}", operand.to_unicode(), grade_subscript(*grade))
             }
             Self::RotorApplication { rotor, operand } => {
                 format!(
@@ -636,8 +632,9 @@ pub enum EquationEditorSize {
 #[component]
 pub fn EquationEditor(
     /// Current equation value
+    /// External controlled value (read-only); echo-back convention.
     #[prop(optional, into)]
-    value: Option<RwSignal<EquationNode>>,
+    value: Option<ReadSignal<EquationNode>>,
     /// Callback when equation changes
     #[prop(optional, into)]
     on_change: Option<Callback<EquationNode>>,
@@ -669,7 +666,7 @@ pub fn EquationEditor(
     let theme = use_theme();
 
     // Internal state
-    let equation = value.unwrap_or_else(|| RwSignal::new(EquationNode::Placeholder));
+    let equation = echo_signal(value, EquationNode::Placeholder);
     let active_category = RwSignal::new(ToolbarCategory::Geometric);
     let input_text = RwSignal::new(String::new());
     let is_focused = RwSignal::new(false);
@@ -1280,9 +1277,10 @@ mod tests {
 
     #[test]
     fn test_grade_projection_symbol() {
-        assert_eq!(GradeProjection::new(0).symbol(), "⟨⟩₀");
-        assert_eq!(GradeProjection::new(1).symbol(), "⟨⟩₁");
-        assert_eq!(GradeProjection::new(2).symbol(), "⟨⟩₂");
+        assert_eq!(GradeProjection::new(0).symbol(), "⟨M⟩₀");
+        assert_eq!(GradeProjection::new(1).symbol(), "⟨M⟩₁");
+        assert_eq!(GradeProjection::new(2).symbol(), "⟨M⟩₂");
+        assert_eq!(GradeProjection::new(10).symbol(), "⟨M⟩ₙ");
     }
 
     #[test]
